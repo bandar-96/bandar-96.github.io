@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>مشغّل الفيديو</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: var(--tg-theme-bg-color, #0f172a);
+    --text: var(--tg-theme-text-color, #e5ecf7);
+    --hint: var(--tg-theme-hint-color, #8c9bb8);
+    --btn: var(--tg-theme-button-color, #3b82f6);
+    --btn-text: var(--tg-theme-button-text-color, #ffffff);
+    --card: var(--tg-theme-secondary-bg-color, #16213a);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font-family: -apple-system, "Segoe UI", Tahoma, Arial, sans-serif; }
+  .player { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; }
+  .player iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .wrap { padding: 14px 16px 24px; }
+  h1 { font-size: 17px; margin: 4px 0 4px; line-height: 1.5; word-break: break-word; }
+  .meta { color: var(--hint); font-size: 13px; margin-bottom: 14px; }
+  .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  button { font: inherit; font-size: 15px; border: 0; border-radius: 12px; padding: 13px 10px;
+           background: var(--card); color: var(--text); cursor: pointer; }
+  button.primary { grid-column: 1 / -1; background: var(--btn); color: var(--btn-text); font-weight: 600; }
+  .note { color: var(--hint); font-size: 12px; margin-top: 16px; line-height: 1.7; }
+  .error { padding: 40px 20px; text-align: center; color: var(--hint); }
+</style>
+</head>
+<body>
+  <div id="app"></div>
+
+<script>
+(function () {
+  var tg = window.Telegram && window.Telegram.WebApp;
+  if (tg) { tg.ready(); tg.expand(); }
+
+  // نقرأ البيانات من الرابط (#id=...&t=...&f=...&s=...) — لا يُرسل أي شيء لأي خادم
+  var p = new URLSearchParams(location.hash.slice(1));
+  var id = p.get("id") || "";
+  var title = (p.get("t") || "فيديو").slice(0, 200);
+  var fileName = (p.get("f") || "video.mp4").replace(/[\\/:*?"<>|]+/g, "_").slice(0, 150);
+  var size = (p.get("s") || "").slice(0, 20);
+  var app = document.getElementById("app");
+
+  function el(tag, attrs, text) {
+    var e = document.createElement(tag);
+    for (var k in attrs || {}) e.setAttribute(k, attrs[k]);
+    if (text) e.textContent = text;   // نص فقط: لا يُنفَّذ أي كود من الرابط
+    return e;
+  }
+
+  // حماية: معرّف ملف Drive يتكون من حروف وأرقام و - و _ فقط
+  if (!/^[A-Za-z0-9_-]{10,120}$/.test(id)) {
+    app.appendChild(el("div", { "class": "error" }, "⚠ رابط غير صالح"));
+    return;
+  }
+
+  var view = "https://drive.google.com/file/d/" + id + "/view";
+  var direct = "https://drive.usercontent.google.com/download?id=" + id + "&export=download&confirm=t";
+
+  var box = el("div", { "class": "player" });
+  box.appendChild(el("iframe", {
+    src: "https://drive.google.com/file/d/" + id + "/preview",
+    allow: "autoplay; fullscreen; picture-in-picture",
+    allowfullscreen: "true"
+  }));
+  app.appendChild(box);
+
+  var wrap = el("div", { "class": "wrap" });
+  wrap.appendChild(el("h1", {}, title));
+  wrap.appendChild(el("div", { "class": "meta" }, "☁ Google Drive" + (size ? " · " + size : "")));
+
+  var btns = el("div", { "class": "btns" });
+  function add(label, cls, fn) {
+    var b = el("button", cls ? { "class": cls } : {}, label);
+    b.addEventListener("click", fn);
+    btns.appendChild(b);
+  }
+  function alertMsg(m) { if (tg && tg.showAlert) tg.showAlert(m); else alert(m); }
+
+  add("⬇ حفظ الفيديو على الجوال", "primary", function () {
+    if (tg && tg.isVersionAtLeast && tg.isVersionAtLeast("8.0") && tg.downloadFile) {
+      tg.downloadFile({ url: direct, file_name: fileName }, function (ok) {
+        if (!ok) { /* ألغى المستخدم */ }
+      });
+    } else if (tg && tg.openLink) {
+      tg.openLink(direct);
+    } else {
+      location.href = direct;
+    }
+  });
+  add("📤 مشاركة الرابط", "", function () {
+    var share = "https://t.me/share/url?url=" + encodeURIComponent(view) + "&text=" + encodeURIComponent(title);
+    if (tg && tg.openTelegramLink) tg.openTelegramLink(share); else window.open(share);
+  });
+  add("📋 نسخ الرابط", "", function () {
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(view).then(function () { alertMsg("✅ تم نسخ الرابط"); },
+                                               function () { alertMsg(view); });
+    } else { alertMsg(view); }
+  });
+  add("↗ فتح في Google Drive", "", function () {
+    if (tg && tg.openLink) tg.openLink(view); else window.open(view);
+  });
+  wrap.appendChild(btns);
+
+  wrap.appendChild(el("div", { "class": "note" },
+    "ℹ إذا ظهرت رسالة أن الفيديو «قيد المعالجة» فهذا طبيعي بعد الرفع مباشرة؛ انتظر بضع دقائق. " +
+    "Google Drive يعرض الفيديو هنا بجودة حتى 1080p للمشاهدة، أما «حفظ الفيديو» فيحفظ الملف الأصلي بدقته الكاملة."));
+  app.appendChild(wrap);
+})();
+</script>
+</body>
+</html>
